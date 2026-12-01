@@ -1,17 +1,31 @@
 """Fixed-dialect CSV parsing without changing Python's global field-size limit.
 
-The caller bounds the UTF-8 input before parsing. Text runs are consumed together
-so large cells do not require one allocation per character.
+The stdlib reader supplies C speed for the pages it can read in this dialect.
+The hand tokenizer takes over for what it cannot: a field past the global
+field-size limit, and the malformed quoting the strict reader rejects. Text
+runs are consumed together so large cells do not require one allocation per
+character.
 """
 
 from __future__ import annotations
 
+import csv
+import io
 import re
 
 _TOKENS = re.compile(r'[^,"\r\n]+|.', re.DOTALL)
 
 
 def parse_csv(text: str) -> list[list[str]]:
+    try:
+        # Same dialect the tokenizer below implements; csv.Error marks the
+        # documents that need the tokenizer instead.
+        return list(csv.reader(io.StringIO(text, newline=""), strict=True))
+    except csv.Error:
+        # A field past the global field-size limit, or quoting the strict
+        # reader refuses: neither changes Python's global limit, so the
+        # tokenizer reads them here.
+        pass
     records: list[list[str]] = []
     row: list[str] = []
     fragments: list[str] = []
